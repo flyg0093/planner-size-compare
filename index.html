@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>手帐内页尺寸比较器 v9.3</title>
+<title>手帐内页尺寸比较器</title>
 <style>
 :root{
   --ink:#25283b;--muted:#62667b;--rule:#e1e2eb;--white:#fff;--bg:#f6f6fa;
@@ -453,7 +453,7 @@ const ui = Object.fromEntries([
   "ruler-x-svg","ruler-y-svg","count","cards","resizer-1","resizer-2"
 ].map(id => [id, byId(id)]));
 
-const storageKey = "planner-paper-compare-v9.3";
+const storageKey = "planner-paper-compare";
 function restore() {
   try {
     const current = localStorage.getItem(storageKey) ?? localStorage.getItem("planner-paper-compare-v9.2") ?? localStorage.getItem("planner-paper-compare-v9.1") ??
