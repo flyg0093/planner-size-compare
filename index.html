@@ -1,0 +1,1499 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>手帐内页尺寸比较器 v9.3</title>
+<style>
+:root{
+  --ink:#25283b;--muted:#62667b;--rule:#e1e2eb;--white:#fff;--bg:#f6f6fa;
+  --accent:#5b46b0;--accent-bg:#eee9ff;--radius:12px;--mono:ui-monospace,Consolas,monospace;
+  --col-catalog:340px;--col-compare:280px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:12.5px/1.4 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h2,h3,p{margin:0}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* 可拖动调整宽度的三列全高布局 */
+.workspace{
+  max-width:100vw;height:100dvh;padding:8px;
+  display:grid;
+  grid-template-columns:minmax(260px,min(var(--col-catalog),32vw)) 6px minmax(220px,min(var(--col-compare),26vw)) 6px minmax(0,1fr);
+  align-items:stretch;
+}
+.resizer{
+  cursor:col-resize;display:grid;place-items:center;position:relative;user-select:none;touch-action:none;
+}
+.resizer::after{
+  content:"";width:2px;height:36px;border-radius:2px;background:#cfd2e0;transition:background .15s,height .15s;
+}
+.resizer:hover::after,.resizer.active::after{background:var(--accent);height:64px}
+
+.panel,.board{min-width:0;background:var(--white);border:1px solid var(--rule);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column}
+.panel-top{padding:8px 10px;border-bottom:1px solid var(--rule);flex-shrink:0}
+h2{font-size:14px;white-space:nowrap}
+.hint{font-size:11px;color:var(--muted)}
+
+/* 左侧顶部：标题、搜索、全部/收藏筛选合并成一行 */
+.catalog-head{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.search{flex:1;min-width:72px;height:28px;padding:0 8px;border:1px solid var(--rule);border-radius:6px;background:#fafafe;font-size:12px}
+.tabs{display:flex;padding:2px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);flex-shrink:0}
+.tab{border:0;border-radius:4px;background:transparent;height:22px;padding:0 7px;font-size:11px;color:var(--muted);white-space:nowrap}
+.tab[aria-pressed=true]{background:white;color:var(--accent);font-weight:700;box-shadow:0 1px 2px #26223816}
+
+/* 左侧快速分组显示按钮 */
+.quick-bar{
+  display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px dashed var(--rule);
+  align-items:center;
+}
+.quick-btn{
+  border:1px solid var(--rule);background:#fafafe;border-radius:5px;padding:2px 6px;
+  font-size:10.5px;color:var(--ink);white-space:nowrap;line-height:1.4;
+}
+.quick-btn:hover{background:var(--accent-bg);border-color:#c5b7ff;color:var(--accent)}
+.quick-check{
+  display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:var(--muted);
+  white-space:nowrap;cursor:pointer;margin-left:auto;padding:1px 4px;border-radius:4px;
+}
+.quick-check:hover{color:var(--ink);background:#f3f3fa}
+.quick-check input{accent-color:var(--accent);margin:0}
+
+/* 左侧列表：活页 / 定页分组，收藏星星与彩色圆点垂直居中对齐 */
+.rows{flex:1;min-height:0;overflow:auto;padding:3px 8px 9px;scrollbar-width:thin}
+.catalog-actions{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.catalog-actions .simple{padding:3px 6px}
+.catalog-actions button[aria-pressed=true],.group-show[aria-pressed=true]{background:var(--accent-bg);color:var(--accent);border-color:#c5b7ff}
+.spec-card{position:relative;border:1px solid var(--rule);border-radius:8px;margin:0 0 5px;background:#fff}
+.group-show{position:absolute;top:6px;right:5px;padding-inline:5px}
+.group-header{
+  display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:center;gap:6px;
+  padding:6px 47px 6px 8px;min-height:36px;border-radius:7px;list-style:none;cursor:pointer;
+  font-weight:700;background:#faf9fd;
+}
+.group-header::-webkit-details-marker{display:none}
+.group-header::before{content:"›";color:var(--accent);font-size:15px;line-height:1}
+.spec-group[open] .group-header{border-radius:7px 7px 0 0;background:#f2edf9}
+.spec-group[open] .group-header::before{transform:rotate(90deg)}
+.group-subtitle{display:block;color:var(--muted);font-size:10px;font-weight:400}
+.group-count{color:var(--muted);font-size:10px;font-weight:400}
+.group-count.selected{color:var(--accent);background:var(--accent-bg);padding:1px 4px;border-radius:4px}
+.group-rows{padding:3px}
+.row{
+  display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px;align-items:center;
+  border-radius:6px;padding:2px 3px 2px 2px;margin:1px 0;
+}
+.row:hover{background:#f5f3fc}
+.row.active{background:var(--accent-bg)}
+.icon-btn{
+  border:0;background:none;border-radius:4px;height:22px;min-width:20px;color:var(--muted);
+  font-size:13px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1;
+}
+.icon-btn[aria-pressed=true]{color:#d48806}
+.icon-btn:hover{background:#fff9ea}
+.row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.row-btn{
+  border:0;background:none;text-align:left;display:flex;align-items:center;gap:6px;
+  padding:2px 4px;min-height:22px;border-radius:4px;min-width:0;width:100%;line-height:1;
+}
+.dot{width:9px;height:9px;display:inline-block;border:1.5px solid var(--swatch);background:var(--swatch);border-radius:50%;flex:none;opacity:.78;vertical-align:middle}
+.active .dot{opacity:1;box-shadow:0 0 0 1.5px #fff,0 0 0 2.6px var(--swatch)}
+.row strong{font-size:12px;font-weight:700;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.row-meta{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ref-badge{color:var(--accent);font-weight:700;flex-shrink:0;font-size:10px;background:#fff;padding:1px 4px;border-radius:3px;border:1px solid #d7ccf8;margin-left:auto;line-height:1.1}
+
+/* 行内自定义尺寸与推荐预设 */
+.size-editor{
+  display:flex;align-items:center;gap:4px;padding:0 4px 2px 19px;flex-wrap:wrap;font-size:10.5px;
+}
+.dim-input{
+  width:42px;height:19px;padding:0 3px;border:1px solid #d5d7e5;border-radius:4px;
+  background:#fff;font-family:var(--mono);font-size:10.5px;text-align:center;color:var(--ink);
+}
+.dim-input:focus{border-color:var(--accent);outline:none}
+.dim-sep{color:var(--muted);font-size:10px}
+.preset-chip{
+  border:1px solid #dfe1ec;background:#fafafe;border-radius:4px;padding:0 4px;height:18px;
+  font-family:var(--mono);font-size:9.5px;color:var(--muted);line-height:16px;
+}
+.preset-chip:hover{border-color:var(--accent);color:var(--accent);background:#fff}
+.preset-chip.current{border-color:var(--swatch);color:var(--swatch);background:#fff;font-weight:700}
+
+.empty{padding:14px 8px;color:var(--muted);font-size:11.5px}
+
+/* 中间栏：控制区 + 带锁定图层的选中列表 */
+.controls-bar{
+  padding:8px 10px;border-bottom:1px solid var(--rule);background:#fbfaff;flex-shrink:0;
+  display:flex;flex-direction:column;gap:6px;
+}
+.control-row{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.tool-check{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ink);white-space:nowrap;cursor:pointer}
+.tool-check input{accent-color:var(--accent);margin:0}
+.paper-mode{display:inline-flex;align-items:center;gap:5px;font-size:11px}
+.paper-mode select{border:1px solid var(--rule);border-radius:5px;padding:2px 3px;background:#fff}
+.align-seg{display:inline-flex;flex-wrap:wrap;padding:2px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);gap:1px}
+.align-btn{border:0;border-radius:4px;background:transparent;padding:2px 6px;font-size:10.5px;color:var(--muted);white-space:nowrap;height:20px;line-height:16px}
+.align-btn[aria-pressed=true]{background:#fff;color:var(--accent);font-weight:700;box-shadow:0 1px 2px #26223816}
+#expand[aria-pressed=true]{color:var(--accent);border-color:#bca9e8;background:#eee9ff}
+.font-control{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink);white-space:nowrap}
+.font-control input[type=range]{width:76px;accent-color:var(--accent);cursor:pointer;margin:0}
+.btn-group{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.simple{border:1px solid var(--rule);border-radius:5px;padding:3px 7px;background:white;font-size:11px;line-height:1.35;white-space:nowrap}
+.simple:hover:not(:disabled){background:var(--accent-bg);border-color:#c5b7ff}
+
+.cards{flex:1;min-height:0;overflow:auto;padding:6px;scrollbar-width:thin}
+.card{
+  padding:5px 7px 5px 4px;border:1px solid var(--rule);border-radius:7px;margin:0 0 4px;
+  border-left:3.5px solid var(--swatch);background:#fff;
+  display:flex;align-items:center;justify-content:space-between;gap:5px;
+}
+.card:last-child{margin-bottom:0}
+/* 只有在预览界面点击选中时才会加粗 */
+.card.highlighted{
+  border-color:var(--swatch);
+  border-left-width:5px;
+  background:#fafafe;
+}
+.card.locked{background:#fcfcff}
+.lock-btn{
+  border:0;background:none;border-radius:4px;width:22px;height:22px;padding:0;
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+  font-size:12px;opacity:.45;color:var(--muted);
+}
+.lock-btn:hover{opacity:.9;background:#f0eff8}
+.lock-btn[aria-pressed=true]{opacity:1;color:var(--accent);background:var(--accent-bg)}
+.card-info{min-width:0;display:flex;flex-direction:column;gap:2px;flex:1;overflow:hidden}
+.card-name{font-size:12px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.card-meta{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.card-actions{display:flex;align-items:center;gap:3px;flex-shrink:0}
+.ref-btn{
+  border:1px solid #dcdde8;background:#fff;border-radius:4px;padding:1px 5px;
+  font-size:10px;color:var(--muted);white-space:nowrap;height:20px;line-height:16px;
+}
+.ref-btn:hover{border-color:var(--accent);color:var(--accent)}
+.ref-btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.card .close{height:20px;min-width:20px;font-size:14px;color:var(--muted)}
+.card .close:hover:not(:disabled){color:#c0392b;background:#fff0ef}
+
+/* 右侧矢量画布：刻度随缩放同步滚动且始终置顶不被遮挡 */
+.board{position:relative}
+.canvas-shell{
+  flex:1;min-height:0;
+  display:grid;
+  grid-template-columns:30px minmax(0,1fr);
+  grid-template-rows:24px minmax(0,1fr);
+  background:#f1f1f7;
+}
+.ruler-corner{
+  background:#e9eaf2;border-right:1px solid #cfd2e0;border-bottom:1px solid #cfd2e0;
+  display:grid;place-items:center;font:9px var(--mono);color:#5c6076;z-index:10;
+}
+.ruler-track-x{
+  position:relative;overflow:hidden;background:#f7f7fb;border-bottom:1px solid #cfd2e0;z-index:9;
+}
+.ruler-track-y{
+  position:relative;overflow:hidden;background:#f7f7fb;border-right:1px solid #cfd2e0;z-index:9;
+}
+.ruler-track-x svg,.ruler-track-y svg{display:block;position:absolute;top:0;left:0}
+
+.desk{
+  min-width:0;min-height:0;
+  background-color:#f6f6fa;
+  background-image:radial-gradient(circle at 1px 1px,#a3a8bc .7px,transparent 1px);
+  background-size:var(--grid-step,10px) var(--grid-step,10px);
+  background-position:calc(var(--grid-x,0px) - 1px) calc(var(--grid-y,0px) - 1px);
+  overflow:auto;position:relative;cursor:grab;user-select:none;
+}
+.desk.dragging{cursor:grabbing}
+.canvas-pad{
+  --pad-x:32px;--pad-y:24px;
+  width:max-content;min-width:100%;min-height:100%;display:grid;place-items:center;
+  padding:calc(var(--pad-y) + var(--extra-top, 0px)) var(--pad-x)
+    calc(var(--pad-y) + var(--extra-bottom, 0px)) calc(var(--pad-x) + var(--extra-left, 0px));
+}
+.paper-frame{position:relative;flex-shrink:0}
+.paper-frame::before{
+  content:"";position:absolute;inset:0 auto 0 0;width:var(--a4-width, 100%);
+  outline:1px solid #a3a8bc;pointer-events:none;
+}
+.paper-frame[data-a4-mode=white]::before{background:#fff}
+.paper-frame[data-a4-mode=hidden]::before{display:none}
+.paper-frame[data-a4-reference=true]::before{outline-style:dashed}
+.paper-frame[data-a4-active=true]::before{outline:2px solid var(--accent)}
+.paper-svg{position:relative;display:block;width:100%;height:100%;overflow:visible}
+.catalog-section{color:var(--ink);font-weight:700;padding:8px 7px 3px;font-size:12px}
+.svg-label-group{cursor:pointer}
+.svg-label-group:hover .label-bg{stroke-width:0.85}
+
+@media(max-width:900px),(orientation:portrait){
+  body{overflow:auto}
+  .workspace{
+    height:auto;min-height:100dvh;grid-template-columns:minmax(0,.77fr) minmax(0,1.23fr);
+    grid-template-rows:auto auto;gap:8px;align-content:start;
+  }
+  .catalog{grid-area:1 / 1 / 3 / 2;position:sticky;top:8px;align-self:start;max-height:calc(100dvh - 16px)}
+  .board{grid-area:1 / 2;min-height:0;height:clamp(280px,55dvh,570px)}
+  .comparison{grid-area:2 / 2}
+  .resizer{display:none}
+  .cards{max-height:320px}
+  .catalog-head{flex-wrap:wrap}
+  .catalog-head .search{flex-basis:100%;order:2}
+  .canvas-pad{--pad-x:12px;--pad-y:14px}
+}
+@media(max-width:520px){
+  .workspace{padding:5px;gap:5px}
+  .panel,.board{border-radius:8px}
+  .catalog{top:5px;max-height:calc(100dvh - 10px)}
+  .panel-top,.controls-bar{padding:6px}
+  .rows{padding:2px 4px 4px}
+  .group-header{padding:5px 40px 5px 4px;gap:3px}
+  .group-show{right:3px;padding-inline:3px}
+  .catalog-actions .simple{padding-inline:4px}
+  .row-btn{flex-wrap:wrap;gap:2px 4px;line-height:1.15}
+  .row-meta{flex-basis:100%;padding-left:12px}
+  .size-editor{padding-left:4px}
+  .ref-badge{margin-left:0}
+  .quick-bar{gap:3px}
+  .quick-btn{padding:2px 4px}
+  .quick-check{margin-left:0}
+  .card{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .card-actions{grid-column:2;flex-wrap:wrap}
+  .align-btn{padding-inline:4px}
+}
+</style>
+</head>
+<body>
+<main class="workspace" id="workspace">
+  <section class="panel catalog" aria-labelledby="catalog-title">
+    <div class="panel-top">
+      <div class="catalog-head">
+        <h2 id="catalog-title">内页规格</h2>
+        <input class="search" id="search" type="search" placeholder="搜索..." aria-label="搜索内页规格">
+        <div class="tabs" aria-label="筛选内页">
+          <button class="tab" id="all" type="button" aria-pressed="true"></button>
+          <button class="tab" id="favorites" type="button" aria-pressed="false"></button>
+        </div>
+      </div>
+      <div class="quick-bar" role="group" aria-label="快速显示系列">
+        <button class="quick-btn" type="button" data-quick="a5">A5系列</button>
+        <button class="quick-btn" type="button" data-quick="a6">A6系列</button>
+        <button class="quick-btn" type="button" data-quick="a7">A7系列</button>
+        <button class="quick-btn" type="button" data-quick="m5">M5系列</button>
+        <button class="quick-btn" type="button" data-quick="hole-a5" title="A5孔系（19/19/70/19/19）">A5同孔</button>
+        <button class="quick-btn" type="button" data-quick="hole-personal" title="Personal 同孔（19 / 19 / 51 / 19 / 19 mm）">Personal同孔</button>
+        <button class="quick-btn" type="button" data-quick="hole-true-a6" title="A6 奇葩和 A6 奇葩 Slim（19 / 19 / 38 / 19 / 19 mm）">A6奇葩同孔</button>
+        <button class="quick-btn" type="button" data-quick="hole-19" title="19mm等距孔系（A7/M6/B7/M5）">19等距孔</button>
+        <label class="quick-check" title="勾选后，快捷按钮会同时包含对应定页，并与尺寸最接近的打孔内页左上角对齐">
+          <input id="include-bound" type="checkbox" checked> 含定页
+        </label>
+      </div>
+      <div class="catalog-actions" role="group" aria-label="分类卡展开方式">
+        <button class="simple" id="fold-all" type="button">全部折叠</button>
+        <button class="simple" id="unfold-all" type="button">全部展开</button>
+        <button class="simple" id="single-group" type="button" aria-pressed="false">仅展开当前</button>
+      </div>
+    </div>
+    <div class="rows" id="rows"></div>
+  </section>
+
+  <div class="resizer" id="resizer-1" role="separator" aria-orientation="vertical" title="左右拖动调整宽度"></div>
+
+  <section class="panel comparison" aria-labelledby="compare-title">
+    <div class="panel-top">
+      <h2 id="compare-title">尺寸对照 <span class="hint" id="count"></span></h2>
+    </div>
+    <div class="controls-bar">
+      <div class="control-row">
+        <label class="tool-check" title="孔位按纸高居中示意，虚线连接同一高度的孔中心"><input id="show-holes" type="checkbox"> 孔位与虚线</label>
+        <div class="align-seg" role="group" aria-label="对齐方式">
+          <button class="align-btn" id="align-top" type="button" aria-pressed="false">左上角对齐</button>
+          <button class="align-btn" id="align-bottom" type="button" aria-pressed="false">左下角对齐</button>
+          <button class="align-btn" id="align-hole" type="button" aria-pressed="true">首孔对齐</button>
+          <button class="align-btn" id="align-last-hole" type="button" aria-pressed="false">末孔对齐</button>
+        </div>
+      </div>
+      <div class="control-row">
+        <label class="font-control" for="font-scale">
+          字号 <span class="num" id="font-val">130%</span>
+          <input id="font-scale" type="range" min="0.8" max="2.4" step="0.1" value="1.3">
+        </label>
+        <button class="simple" id="reset-zoom" type="button" title="手动适配当前选中的内页">适配 <span id="zoom-val">100%</span></button>
+        <label class="tool-check" title="切换系列时保持当前比例，仍可手动缩放"><input id="fixed-zoom" type="checkbox"> 固定缩放</label>
+      </div>
+      <div class="btn-group">
+        <label class="paper-mode">A4 底图
+          <select id="a4-mode">
+            <option value="transparent">透明</option>
+            <option value="white">白色</option>
+            <option value="hidden">隐藏</option>
+          </select>
+        </label>
+        <button class="simple" id="expand" type="button" aria-pressed="false" title="按同一比例横向并排，拖动画布可查看右侧">横向展开</button>
+        <button class="simple" id="keep-ref" type="button" title="除了当前参照和已锁定图层外，取消显示其他内页">仅留参照</button>
+        <button class="simple" id="clear" type="button" title="清空未锁定的内页">清除未锁</button>
+      </div>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <div class="resizer" id="resizer-2" role="separator" aria-orientation="vertical" title="左右拖动调整宽度"></div>
+
+  <section class="board" aria-label="同尺度矢量叠图显示区">
+    <div class="canvas-shell">
+      <div class="ruler-corner">mm</div>
+      <div class="ruler-track-x" id="ruler-track-x">
+        <svg id="ruler-x-svg" height="24"></svg>
+      </div>
+      <div class="ruler-track-y" id="ruler-track-y">
+        <svg id="ruler-y-svg" width="30"></svg>
+      </div>
+      <div class="desk" id="desk">
+        <div class="canvas-pad" id="canvas-pad">
+          <div class="paper-frame" id="paper-frame">
+            <svg class="paper-svg" id="svg" viewBox="0 0 210 297" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="尺寸叠加画布">
+              <g id="svg-layers"></g>
+              <g id="svg-guides" pointer-events="none"></g>
+              <g id="svg-holes"></g>
+              <g id="svg-labels"></g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="application/json" id="size-data">{
+  "entries": [
+    {"id":"a5","group":"ring","label":"A5 六孔","w":148,"h":210,"count":6,"steps":[19,19,70,19,19],"presets":[],"color":"#986314"},
+    {"id":"a5-slim","group":"ring","label":"A5 Slim","w":110,"h":210,"count":6,"steps":[19,19,70,19,19],"presets":[],"color":"#ac511e","aliases":"A5s A5 窄版"},
+    {"id":"true-a6","group":"ring","label":"A6 奇葩","w":105,"h":148,"count":6,"steps":[19,19,38,19,19],"presets":[],"color":"#4b64a9","aliases":"True A6"},
+    {"id":"true-a6-slim","group":"ring","label":"A6 奇葩 Slim","w":80,"h":148,"count":6,"steps":[19,19,38,19,19],"presets":[],"color":"#7546ba","aliases":"奇葩Slim"},
+    {"id":"personal","group":"ring","label":"Personal","w":95,"h":171,"count":6,"steps":[19,19,51,19,19],"presets":[[95,171],[95,170]],"color":"#16799d","aliases":"A6 Personal Bible"},
+    {"id":"a6-slim","group":"ring","label":"A6 Slim","w":80,"h":171,"count":6,"steps":[19,19,51,19,19],"presets":[[80,171],[80,170]],"color":"#235879","aliases":"A6S"},
+    {"id":"a6-fc","group":"ring","label":"FC","w":108,"h":171,"count":6,"steps":[19,19,51,19,19],"presets":[[108,171],[108,170],[105,171]],"color":"#7253aa","aliases":"A6 FC Franklin Covey"},
+    {"id":"a6-pw","group":"ring","label":"PW","w":120,"h":171,"count":6,"steps":[19,19,51,19,19],"presets":[[120,171],[120,170],[121,171]],"color":"#407f9e","aliases":"A6 PW Personal Wide"},
+    {"id":"hb-wa5","group":"ring","label":"方方子 / HB×WA5","w":148,"h":171,"count":6,"steps":[19,19,51,19,19],"presets":[[148,171],[148,170],[150,171],[150,170]],"color":"#268187"},
+    {"id":"b6","group":"ring","label":"B6 六孔","w":125,"h":176,"count":6,"steps":[19,19,51,19,19],"presets":[],"color":"#af3b76"},
+    {"id":"b7","group":"ring","label":"B7 六孔","w":88,"h":125,"count":6,"steps":[19,19,19,19,19],"presets":[],"color":"#1f5e97","aliases":"ISO B7 六孔"},
+    {"id":"a7","group":"ring","label":"A7 标准","w":80,"h":120,"count":6,"steps":[19,19,19,19,19],"presets":[[80,120],[81,120],[80,126],[76,126],[80,127],[85,127]],"color":"#405c9c","aliases":"A7 常规 Pocket M6 加高 大纸","variants":{"81x120":"Filofax Pocket","80x126":"M6（80 宽）","76x126":"M6（76 宽）","80x127":"A7 加高","85x127":"A7 大纸"}},
+    {"id":"m2-5","group":"ring","label":"M2.5","w":42,"h":105,"count":5,"steps":[19,19,19,19],"presets":[],"color":"#7048a6"},
+    {"id":"m5","group":"ring","label":"A8（M5）","w":62,"h":105,"count":5,"steps":[19,19,19,19],"presets":[[62,105],[67,105],[74,105],[80,105]],"color":"#6547a0","aliases":"A8 M5 Micro 5 Mini"},
+    {"id":"a9","group":"ring","label":"A9 三孔","w":60,"h":80,"count":3,"steps":[28,28],"presets":[[60,80],[60,78]],"color":"#6a548f"},
+    {"id":"bound-a4","group":"bound","label":"A4 定页","w":210,"h":297,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-a5","group":"bound","label":"A5 定页","w":148,"h":210,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-a6","group":"bound","label":"A6 定页","w":105,"h":148,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-a7","group":"bound","label":"A7 定页","w":74,"h":105,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-a8","group":"bound","label":"A8 定页","w":52,"h":74,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-a9","group":"bound","label":"A9 定页","w":37,"h":52,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-b5","group":"bound","label":"B5 定页（ISO）","w":176,"h":250,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-b6","group":"bound","label":"B6 定页","w":125,"h":176,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-b7","group":"bound","label":"B7 定页","w":88,"h":125,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-b8","group":"bound","label":"B8 定页","w":62,"h":88,"count":0,"steps":[],"presets":[]},
+    {"id":"bound-b9","group":"bound","label":"B9 定页","w":44,"h":62,"count":0,"steps":[],"presets":[]},
+    {"id":"loose-a4","group":"ring","label":"A4 30 孔","w":210,"h":297,"count":30,"steps":[9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5],"presets":[],"color":"#637fa4"},
+    {"id":"loose-b5","group":"ring","label":"B5 26 孔（日规）","w":182,"h":257,"count":26,"steps":[9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5],"presets":[],"color":"#a3507d"},
+    {"id":"loose-b5-half","group":"ring","label":"B5 Half","w":91,"h":257,"count":26,"steps":[9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5],"presets":[],"color":"#aa3d77"},
+    {"id":"loose-a5","group":"ring","label":"A5 20 孔","w":148,"h":210,"count":20,"steps":[9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5],"presets":[],"color":"#95713c"},
+    {"id":"puo","group":"ring","label":"PUO","w":110,"h":210,"count":20,"steps":[9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5],"presets":[],"color":"#a9497a","aliases":"A5 Slim 20 孔"},
+    {"id":"loose-b7","group":"ring","label":"B7 九孔","w":86,"h":128,"count":9,"steps":[9.5,9.5,9.5,9.5,9.5,9.5,9.5,9.5],"presets":[],"color":"#43468e","aliases":"日式迷你"},
+    {"id":"bound-b5-jis","group":"bound","label":"B5 定页（日规 JIS）","w":182,"h":257,"count":0,"steps":[],"presets":[],"color":"#9d547b"},
+    {"id":"tn-regular","group":"bound","label":"TN 标准本","w":110,"h":210,"count":0,"steps":[],"presets":[],"color":"#7662a9","aliases":"TN Regular 标准版 骑马钉"},
+    {"id":"tn-passport","group":"bound","label":"TN 护照本","w":88,"h":125,"count":0,"steps":[],"presets":[[88,125],[89,124]],"color":"#956711","aliases":"TN Passport 护照版 骑马钉","variants":{"89x124":"TN 护照本（原装）"},"note":"图 01、15 标注 88 × 125 mm，原装替芯标注 89 × 124 mm。"}
+  ]
+}</script>
+
+<script>
+"use strict";
+const SVG_NS = "http://www.w3.org/2000/svg";
+const CANVAS_W = 210;
+const CANVAS_H = 297;
+const { entries } = JSON.parse(document.querySelector("#size-data").textContent);
+
+// 快速显示分组：只加入每个尺寸对应的基础尺寸；A6系列不含方方子和 Personal Wide
+const QUICK_GROUPS = {
+  "a5": { ring: ["a5", "a5-slim"], bound: ["bound-a5"] },
+  "a6": { ring: ["true-a6", "personal", "a6-fc"], bound: ["bound-a6"] },
+  "a7": { ring: ["a7"], bound: ["bound-a7"] },
+  "m5": { ring: ["m5"], bound: ["bound-a8"] },
+  "hole-a5": { ring: ["a5", "a5-slim"], bound: [] },
+  "hole-personal": { ring: ["personal", "a6-slim", "a6-fc", "a6-pw", "hb-wa5", "b6"], bound: [], pitch: "19,19,51,19,19" },
+  "hole-true-a6": { ring: ["true-a6", "true-a6-slim"], bound: [] },
+  "hole-19": { ring: ["b7", "a7", "m2-5", "m5"], bound: [] }
+};
+
+// 高区分度独立色板
+const DISTINCT_PALETTE = [
+  "#e6194B", "#3cb44b", "#4363d8", "#f58231", "#911eb4",
+  "#00a3a6", "#f032e6", "#7cb518", "#d64161", "#008080",
+  "#9A6324", "#800000", "#000075", "#c87d00", "#6a5acd",
+  "#2e8b57", "#d2691e", "#c71585", "#1e90ff", "#556b2f",
+  "#b22222", "#8b008b", "#008b8b", "#4b0082", "#374151",
+  "#0f766e", "#be123c", "#1d4ed8"
+];
+const uniqueColors = new Map();
+entries.forEach((entry, idx) => {
+  const hex = entry.color || DISTINCT_PALETTE[idx % DISTINCT_PALETTE.length];
+  uniqueColors.set(entry.id, [hex, hex + (entry.color ? "29" : "1a")]);
+});
+
+const formats = new Map(entries.map(size => [size.id, size]));
+const byId = id => document.getElementById(id);
+const ui = Object.fromEntries([
+  "workspace","search","all","favorites","rows","show-holes","include-bound",
+  "fold-all","unfold-all","single-group","a4-mode",
+  "align-top","align-bottom","align-hole","align-last-hole","expand","font-scale","font-val","reset-zoom","zoom-val","fixed-zoom",
+  "keep-ref","clear","desk","canvas-pad","paper-frame","svg",
+  "svg-layers","svg-guides","svg-holes","svg-labels","ruler-track-x","ruler-track-y",
+  "ruler-x-svg","ruler-y-svg","count","cards","resizer-1","resizer-2"
+].map(id => [id, byId(id)]));
+
+const storageKey = "planner-paper-compare-v9.3";
+function restore() {
+  try {
+    const current = localStorage.getItem(storageKey) ?? localStorage.getItem("planner-paper-compare-v9.2") ?? localStorage.getItem("planner-paper-compare-v9.1") ??
+      localStorage.getItem("planner-paper-compare-v8.3");
+    if (current !== null) return JSON.parse(current) || {};
+    const previous = JSON.parse(localStorage.getItem("planner-paper-compare-v8.2") ??
+      localStorage.getItem("planner-paper-compare-v8.1") ??
+      localStorage.getItem("planner-paper-compare-v7.5")) || {};
+    // Older versions stored every size, including the old default for 方方子.
+    const hb = previous.customDims?.["hb-wa5"];
+    if (hb?.w === 148 && hb.h === 170) delete previous.customDims["hb-wa5"];
+    return previous;
+  }
+  catch { return {}; }
+}
+const saved = restore();
+const originalDimensions = new Map(entries.map(s => [s.id, [s.w, s.h]]));
+
+function stepsFor(size, width = size.w, height = size.h) {
+  const middle50 =
+    (["personal", "a6-slim", "a6-fc", "a6-pw"].includes(size.id) && height === 170) ||
+    (size.id === "a6-fc" && width === 105 && height === 171) ||
+    (size.id === "hb-wa5" && width === 150 && height === 170);
+  return middle50 ? [19, 19, 50, 19, 19] : size.steps;
+}
+function holeSpan(size, width = size.w, height = size.h) {
+  return stepsFor(size, width, height).reduce((sum, step) => sum + step, 0);
+}
+function validDimensions(size, width, height) {
+  return width >= 20 && width <= CANVAS_W &&
+    height >= Math.max(20, holeSpan(size, width, height) + 6) && height <= CANVAS_H;
+}
+if (saved.customDims && typeof saved.customDims === "object") {
+  for (const [id, dim] of Object.entries(saved.customDims)) {
+    const f = formats.get(id);
+    if (f?.presets.length && dim && validDimensions(f, Number(dim.w), Number(dim.h))) {
+      f.w = Number(dim.w);
+      f.h = Number(dim.h);
+    }
+  }
+}
+
+const validIds = value => Array.isArray(value) ? value.filter(id => formats.has(id)) : [];
+const defaultFavorites = ["a5-slim", "personal", "a7", "m5", "true-a6"];
+const savedFavorites = validIds(saved.favorites);
+const favorites = new Set(saved.favoritesInitialized || savedFavorites.length ? savedFavorites : defaultFavorites);
+const locked = new Set(validIds(saved.locked));
+const selection = new Set(
+  Array.isArray(saved.selection) ? validIds(saved.selection) : ["bound-a4", "personal", "a7"]
+);
+let reference = saved.reference === null ? null : formats.has(saved.reference) ? saved.reference : "bound-a4";
+if (reference && !selection.has(reference)) selection.add(reference);
+
+let alignMode = saved.alignmentDefault === "hole" && ["top", "bottom", "hole", "last-hole"].includes(saved.alignMode)
+  ? saved.alignMode : "hole";
+let expanded = saved.expanded === true;
+let fontScale = typeof saved.fontScale === "number" ? Math.max(0.8, Math.min(2.4, saved.fontScale)) : 1.3;
+// 只有在预览界面点击选中时才会加粗，默认不加粗
+let activeId = null;
+let favoritesOnly = false;
+const openCatalogGroups = new Set(Array.isArray(saved.openCatalogGroups) ? saved.openCatalogGroups : []);
+let filteredCatalogGroups = null;
+const catalogCards = new Map();
+let currentCatalogGroup = typeof saved.currentCatalogGroup === "string" ? saved.currentCatalogGroup : null;
+let singleCatalogGroup = saved.singleCatalogGroup === true;
+let a4Mode = ["transparent", "white", "hidden"].includes(saved.a4Mode) ? saved.a4Mode : "transparent";
+ui["a4-mode"].value = a4Mode;
+let fixedA4Width = Number.isFinite(saved.fixedA4Width) && saved.fixedA4Width > 0 ? saved.fixedA4Width : null;
+ui["fixed-zoom"].checked = fixedA4Width !== null;
+ui["show-holes"].checked = saved.showHoles !== false;
+ui["include-bound"].checked = saved.includeBound !== false;
+ui["font-scale"].value = String(fontScale);
+ui["font-val"].textContent = Math.round(fontScale * 100) + "%";
+
+if (saved.colCatalog) document.documentElement.style.setProperty("--col-catalog", saved.colCatalog + "px");
+if (saved.colCompare) document.documentElement.style.setProperty("--col-compare", saved.colCompare + "px");
+
+function persist() {
+  try {
+    const colCatalog = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--col-catalog"), 10) || 340;
+    const colCompare = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--col-compare"), 10) || 280;
+    const customDims = {};
+    for (const s of entries) {
+      const [w, h] = originalDimensions.get(s.id);
+      if (s.w !== w || s.h !== h) customDims[s.id] = { w: s.w, h: s.h };
+    }
+    localStorage.setItem(storageKey, JSON.stringify({
+      favorites: [...favorites],
+      favoritesInitialized: true,
+      locked: [...locked],
+      selection: [...selection],
+      reference,
+      alignMode,
+      alignmentDefault: "hole",
+      expanded,
+      fixedA4Width,
+      openCatalogGroups: [...openCatalogGroups],
+      currentCatalogGroup,
+      singleCatalogGroup,
+      a4Mode,
+      fontScale,
+      showHoles: ui["show-holes"].checked,
+      includeBound: ui["include-bound"].checked,
+      colCatalog,
+      colCompare,
+      customDims
+    }));
+  } catch {}
+}
+
+// 拖拽调整列宽
+function bindResizer(resizer, cssVar, minW, maxW, getStartWidth) {
+  resizer.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = getStartWidth();
+    resizer.classList.add("active");
+    resizer.setPointerCapture(e.pointerId);
+    const onMove = ev => {
+      const next = Math.max(minW, Math.min(maxW, startW + (ev.clientX - startX)));
+      document.documentElement.style.setProperty(cssVar, next + "px");
+    };
+    const onUp = ev => {
+      resizer.classList.remove("active");
+      if (resizer.hasPointerCapture(ev.pointerId)) resizer.releasePointerCapture(ev.pointerId);
+      resizer.removeEventListener("pointermove", onMove);
+      resizer.removeEventListener("pointerup", onUp);
+      resizer.removeEventListener("pointercancel", onUp);
+      persist();
+      fitPaperBase();
+    };
+    resizer.addEventListener("pointermove", onMove);
+    resizer.addEventListener("pointerup", onUp);
+    resizer.addEventListener("pointercancel", onUp);
+  });
+}
+bindResizer(ui["resizer-1"], "--col-catalog", 260, 560, () => ui.workspace.children[0].getBoundingClientRect().width);
+bindResizer(ui["resizer-2"], "--col-compare", 220, 440, () => ui.workspace.children[2].getBoundingClientRect().width);
+
+const FIRST_HOLE_Y = 85;
+const LAST_HOLE_Y = CANVAS_H - FIRST_HOLE_Y;
+const SPREAD_GAP = 12;
+function getRingTopY(size) {
+  if (alignMode === "last-hole") return LAST_HOLE_Y - (size.h + holeSpan(size)) / 2;
+  return FIRST_HOLE_Y - (size.h - holeSpan(size)) / 2;
+}
+function getPaperY(size, ringItems) {
+  if (alignMode === "top" || size.id === "bound-a4") return 0;
+  if (alignMode === "bottom" || !ringItems.length) return CANVAS_H - size.h;
+  if (size.count) return getRingTopY(size);
+
+  // 只有活页能按孔对齐。定页沿用尺寸最接近的活页的上边。
+  const distance = ring => Math.abs(ring.w - size.w) + Math.abs(ring.h - size.h);
+  const closest = ringItems.reduce((best, ring) => distance(ring) < distance(best) ? ring : best);
+  return getRingTopY(closest);
+}
+function getPaperPositions(picked) {
+  const ringItems = picked.filter(s => s.count);
+  const order = expanded
+    ? [...picked.filter(s => s.id === "bound-a4"), ...picked.filter(s => s.id !== "bound-a4")]
+    : picked;
+  const positions = new Map();
+  let x = 0;
+  for (const size of order) {
+    positions.set(size.id, { x, y: getPaperY(size, ringItems) });
+    if (expanded) x += size.w + SPREAD_GAP;
+  }
+  return positions;
+}
+
+// 矢量无损缩放 + 固定置顶刻度尺
+let zoom = 1;
+let baseWidth = 420;
+let viewWidth = CANVAS_W;
+let labelBounds = { top: 0, left: 0, bottom: CANVAS_H };
+function updateCanvasPadding() {
+  const scale = Math.round(baseWidth * zoom) / CANVAS_W;
+  const padding = ui["canvas-pad"].style;
+  padding.setProperty("--extra-top", Math.max(0, -labelBounds.top) * scale + "px");
+  padding.setProperty("--extra-left", Math.max(0, -labelBounds.left) * scale + "px");
+  padding.setProperty("--extra-bottom", (labelBounds.bottom - CANVAS_H) * scale + "px");
+}
+function fitPaperBase() {
+  const padding = getComputedStyle(ui["canvas-pad"]);
+  const px = parseFloat(padding.getPropertyValue("--pad-x")) || 32;
+  const py = parseFloat(padding.getPropertyValue("--pad-y")) || 24;
+  const dw = Math.max(24, ui.desk.clientWidth - 2 * px);
+  const dh = Math.max(34, ui.desk.clientHeight - 2 * py);
+  baseWidth = Math.min(dw, dh * (CANVAS_W / CANVAS_H));
+  if (fixedA4Width !== null) zoom = fixedA4Width / baseWidth;
+  applyZoom();
+}
+function applyZoom() {
+  const a4Width = Math.round(baseWidth * zoom);
+  const scale = a4Width / CANVAS_W;
+  ui["paper-frame"].style.width = (viewWidth * scale) + "px";
+  ui["paper-frame"].style.height = (CANVAS_H * scale) + "px";
+  ui["paper-frame"].style.setProperty("--a4-width", a4Width + "px");
+  ui["zoom-val"].textContent = Math.round(zoom * 100) + "%";
+  updateCanvasPadding();
+  syncRulers();
+}
+
+function syncRulers() {
+  const deskRect = ui.desk.getBoundingClientRect();
+  const frameRect = ui.svg.getBoundingClientRect();
+  if (!frameRect.width || !frameRect.height) return;
+
+  const pxPerMmX = frameRect.width / viewWidth;
+  const pxPerMmY = frameRect.height / CANVAS_H;
+  const offsetX = frameRect.left - deskRect.left;
+  const offsetY = frameRect.top - deskRect.top;
+  ui.desk.style.setProperty("--grid-step", 10 * pxPerMmX + "px");
+  ui.desk.style.setProperty("--grid-x", offsetX + "px");
+  ui.desk.style.setProperty("--grid-y", offsetY + CANVAS_H * pxPerMmY + "px");
+
+  const rxW = Math.max(1, ui["ruler-track-x"].clientWidth);
+  const rxSvg = ui["ruler-x-svg"];
+  rxSvg.setAttribute("width", rxW);
+  rxSvg.setAttribute("viewBox", `0 0 ${rxW} 24`);
+  rxSvg.replaceChildren();
+  const stepX = zoom >= 2.2 ? 5 : 10;
+  const startMmX = Math.floor((-offsetX / pxPerMmX) / stepX) * stepX;
+  const endMmX = Math.ceil(((rxW - offsetX) / pxPerMmX) / stepX) * stepX;
+  for (let mm = startMmX; mm <= endMmX; mm += stepX) {
+    if (mm < -20 || mm > viewWidth + 40) continue;
+    const x = offsetX + mm * pxPerMmX;
+    if (x < -20 || x > rxW + 20) continue;
+    const major = mm % 50 === 0;
+    const mid = mm % 10 === 0;
+    rxSvg.append(svgEl("line", {
+      x1: x, y1: major ? 12 : (mid ? 15 : 18), x2: x, y2: 24,
+      stroke: major ? "#3a3e54" : "#8f94ab", "stroke-width": major ? 1.2 : 0.8
+    }));
+    if (mid) {
+      const t = svgEl("text", {
+        x: x, y: major ? 10 : 12, "text-anchor": "middle",
+        "font-size": major ? 10 : 8.5, "font-weight": major ? 700 : 400,
+        "font-family": "ui-monospace,Consolas,monospace", fill: major ? "#25283b" : "#62667b"
+      });
+      t.textContent = mm;
+      rxSvg.append(t);
+    }
+  }
+
+  const ryH = Math.max(1, ui["ruler-track-y"].clientHeight);
+  const rySvg = ui["ruler-y-svg"];
+  rySvg.setAttribute("height", ryH);
+  rySvg.setAttribute("viewBox", `0 0 30 ${ryH}`);
+  rySvg.replaceChildren();
+  const stepY = zoom >= 2.2 ? 5 : 10;
+  const minMmY = Math.floor((offsetY + frameRect.height - ryH) / pxPerMmY / stepY) * stepY;
+  const maxMmY = Math.ceil((offsetY + frameRect.height) / pxPerMmY / stepY) * stepY;
+  for (let mm = minMmY; mm <= maxMmY; mm += stepY) {
+    if (mm < -20 || mm > CANVAS_H + 40) continue;
+    const y = offsetY + (CANVAS_H - mm) * pxPerMmY;
+    if (y < -20 || y > ryH + 20) continue;
+    const major = mm % 50 === 0;
+    const mid = mm % 10 === 0;
+    rySvg.append(svgEl("line", {
+      x1: major ? 18 : (mid ? 21 : 24), y1: y, x2: 30, y2: y,
+      stroke: major ? "#3a3e54" : "#8f94ab", "stroke-width": major ? 1.2 : 0.8
+    }));
+    if (mid && mm >= 0) {
+      const t = svgEl("text", {
+        x: 16, y: y + 3, "text-anchor": "end",
+        "font-size": major ? 9.5 : 8, "font-weight": major ? 700 : 400,
+        "font-family": "ui-monospace,Consolas,monospace", fill: major ? "#25283b" : "#62667b"
+      });
+      t.textContent = mm;
+      rySvg.append(t);
+    }
+  }
+}
+
+window.addEventListener("resize", fitPaperBase);
+ui.desk.addEventListener("scroll", syncRulers, { passive: true });
+
+function previewPapers(ids) {
+  return ids.filter(id => a4Mode !== "hidden" || id !== "bound-a4").map(id => formats.get(id));
+}
+
+function zoomToFitLargest() {
+  const picked = previewPapers([...selection]);
+  if (!picked.length) {
+    zoom = 1; applyZoom();
+    ui.desk.scrollLeft = 0; ui.desk.scrollTop = 0;
+    return;
+  }
+
+  const positions = getPaperPositions(picked);
+  let minX = labelBounds.left, maxX = 0, minY = labelBounds.top, maxY = -Infinity;
+  for (const s of picked) {
+    const pos = positions.get(s.id);
+    minX = Math.min(minX, pos.x);
+    maxX = Math.max(maxX, pos.x + s.w);
+    minY = Math.min(minY, pos.y);
+    maxY = Math.max(maxY, pos.y + s.h);
+  }
+  const spanW = Math.max(40, maxX - minX);
+  const spanH = Math.max(40, maxY - minY);
+  const fitRatio = Math.min((ui.desk.clientWidth - 40) / spanW, (ui.desk.clientHeight - 40) / spanH);
+  zoom = Math.min(5, Math.max(0.5, fitRatio * CANVAS_W / baseWidth));
+  applyZoom();
+
+  requestAnimationFrame(() => {
+    const deskRect = ui.desk.getBoundingClientRect();
+    const frameRect = ui.svg.getBoundingClientRect();
+    const pxPerMmX = frameRect.width / viewWidth;
+    const pxPerMmY = frameRect.height / CANVAS_H;
+
+    const targetLeftInPad = (frameRect.left - deskRect.left) + ui.desk.scrollLeft + minX * pxPerMmX;
+    const targetTopInPad = (frameRect.top - deskRect.top) + ui.desk.scrollTop + minY * pxPerMmY;
+    const targetW = spanW * pxPerMmX;
+    const targetH = spanH * pxPerMmY;
+
+    ui.desk.scrollLeft = targetLeftInPad + targetW / 2 - ui.desk.clientWidth / 2;
+    ui.desk.scrollTop = targetTopInPad + targetH / 2 - ui.desk.clientHeight / 2;
+    syncRulers();
+  });
+}
+
+ui.desk.addEventListener("wheel", event => {
+  event.preventDefault();
+  const prevZoom = zoom;
+  const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+  zoom = Math.min(5, Math.max(0.5, zoom * factor));
+  if (zoom === prevZoom) return;
+  const before = ui.svg.getBoundingClientRect();
+  const mx = event.clientX - before.left;
+  const my = event.clientY - before.top;
+  applyZoom();
+  const after = ui.svg.getBoundingClientRect();
+  ui.desk.scrollLeft += after.left + mx * after.width / before.width - event.clientX;
+  ui.desk.scrollTop += after.top + my * after.height / before.height - event.clientY;
+  saveFixedZoom();
+  syncRulers();
+}, { passive: false });
+
+let dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+ui.desk.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || e.target.closest(".svg-label-group")) return;
+  dragging = true;
+  sx = e.clientX; sy = e.clientY;
+  sl = ui.desk.scrollLeft; st = ui.desk.scrollTop;
+  ui.desk.classList.add("dragging");
+  ui.desk.setPointerCapture(e.pointerId);
+});
+ui.desk.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  ui.desk.scrollLeft = sl - (e.clientX - sx);
+  ui.desk.scrollTop = st - (e.clientY - sy);
+});
+function stopDragging(e) {
+  if (!dragging) return;
+  dragging = false;
+  ui.desk.classList.remove("dragging");
+  if (ui.desk.hasPointerCapture(e.pointerId)) ui.desk.releasePointerCapture(e.pointerId);
+}
+ui.desk.addEventListener("pointerup", stopDragging);
+ui.desk.addEventListener("pointercancel", stopDragging);
+ui.desk.addEventListener("lostpointercapture", stopDragging);
+function saveFixedZoom() {
+  if (fixedA4Width === null) return;
+  fixedA4Width = Math.round(baseWidth * zoom);
+  persist();
+}
+ui["reset-zoom"].addEventListener("click", () => {
+  zoomToFitLargest();
+  saveFixedZoom();
+});
+ui["fixed-zoom"].addEventListener("change", () => {
+  fixedA4Width = ui["fixed-zoom"].checked ? Math.round(baseWidth * zoom) : null;
+  persist();
+});
+
+function el(tag, className, text) {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (text !== undefined) item.textContent = text;
+  return item;
+}
+function svgEl(tag, attrs = {}) {
+  const item = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) item.setAttribute(k, v);
+  return item;
+}
+function btn(text, className, action, id) {
+  const item = el("button", className, text);
+  item.type = "button";
+  item.dataset.action = action;
+  if (id) item.dataset.id = id;
+  return item;
+}
+function colors(item, id) {
+  const [stroke, wash] = uniqueColors.get(id) || ["#5b46b0", "#5b46b01a"];
+  item.style.setProperty("--swatch", stroke);
+  item.style.setProperty("--wash", wash);
+}
+function normalized(text) {
+  return text.toLowerCase().normalize("NFKC").replace(/[\s×✕*x]/g, "");
+}
+function displayName(size) {
+  return size.variants?.[`${size.w}x${size.h}`] || size.label;
+}
+function matches(size) {
+  const query = ui.search.value.trim().split(/\s+/).filter(Boolean);
+  const typeText = size.group === "bound" ? "定页 无孔" : size.count + "孔 活页";
+  const presetsText = size.presets.map(p => p[0] + " " + p[1]).join(" ");
+  const searchable = normalized([size.label, displayName(size), size.aliases || "", size.w, size.h, typeText, presetsText].join(" "));
+  return query.every(term => searchable.includes(normalized(term)));
+}
+
+function catalogOpenSet() {
+  if (!favoritesOnly && !ui.search.value.trim()) return openCatalogGroups;
+  filteredCatalogGroups ??= new Set(catalogCards.keys());
+  return filteredCatalogGroups;
+}
+function refreshCatalogFold() {
+  const opened = catalogOpenSet();
+  const visible = [...catalogCards.keys()].filter(key => opened.has(key));
+  const current = visible.includes(currentCatalogGroup) ? currentCatalogGroup : visible[0];
+  for (const [key, { details }] of catalogCards) {
+    details.open = singleCatalogGroup ? key === current : opened.has(key);
+  }
+  ui["single-group"].setAttribute("aria-pressed", String(singleCatalogGroup));
+  const openCount = singleCatalogGroup ? Number(Boolean(current)) : visible.length;
+  ui["fold-all"].disabled = openCount === 0;
+  ui["unfold-all"].disabled = openCount === catalogCards.size && !singleCatalogGroup;
+  ui["single-group"].disabled = catalogCards.size === 0;
+}
+function setCatalogFold(mode) {
+  const opened = catalogOpenSet();
+  const current = catalogCards.has(currentCatalogGroup) ? currentCatalogGroup :
+    [...catalogCards].find(([, card]) => card.details.open)?.[0] ??
+    [...catalogCards].find(([, card]) => card.items.some(size => selection.has(size.id)))?.[0] ??
+    catalogCards.keys().next().value;
+  opened.clear();
+  singleCatalogGroup = mode === "single";
+  if (mode === "expand") for (const key of catalogCards.keys()) opened.add(key);
+  if (singleCatalogGroup && current) {
+    currentCatalogGroup = current;
+    opened.add(current);
+  }
+  refreshCatalogFold();
+  persist();
+}
+
+function renderCatalog() {
+  ui.all.textContent = "全部 " + entries.length;
+  ui.favorites.textContent = "★ " + favorites.size;
+  ui.all.setAttribute("aria-pressed", String(!favoritesOnly));
+  ui.favorites.setAttribute("aria-pressed", String(favoritesOnly));
+  const shown = entries.filter(size => (!favoritesOnly || favorites.has(size.id)) && matches(size));
+  catalogCards.clear();
+  ui.rows.replaceChildren();
+  const frag = document.createDocumentFragment();
+
+  const renderGroup = (key, title, subtitle, items) => {
+    if (!items.length) return;
+    const card = el("div", "spec-card");
+    const group = el("details", "spec-group");
+    const heading = el("summary", "group-header");
+    heading.addEventListener("click", event => {
+      event.preventDefault();
+      const opened = catalogOpenSet();
+      const wasOpen = group.open;
+      currentCatalogGroup = key;
+      if (singleCatalogGroup) opened.clear();
+      if (wasOpen) opened.delete(key);
+      else opened.add(key);
+      refreshCatalogFold();
+      persist();
+    });
+    const label = el("span", "", title);
+    if (subtitle) label.append(el("small", "group-subtitle", subtitle));
+    const pickedCount = items.filter(item => selection.has(item.id)).length;
+    const count = el("span", "group-count num" + (pickedCount ? " selected" : ""), pickedCount ? pickedCount + "/" + items.length : items.length);
+    count.title = "已选 " + pickedCount + " 项，共 " + items.length + " 项";
+    heading.append(label, count);
+    const rows = el("div", "group-rows");
+    group.append(heading, rows);
+    const allShown = pickedCount === items.length;
+    const show = el("button", "simple group-show", allShown ? "全隐" : "全显");
+    show.type = "button";
+    show.setAttribute("aria-pressed", String(allShown));
+    show.setAttribute("aria-label", (allShown ? "取消显示 " : "显示全部 ") + title);
+    show.title = allShown ? "隐藏本分类未锁定的内页" : "显示本分类列出的所有内页";
+    show.disabled = allShown && items.every(size => locked.has(size.id));
+    show.addEventListener("click", () => {
+      for (const { id } of items) {
+        if (!allShown) selection.add(id);
+        else if (!locked.has(id)) {
+          selection.delete(id);
+          if (reference === id) reference = null;
+          if (activeId === id) activeId = null;
+        }
+      }
+      change();
+      if (!allShown && fixedA4Width === null) zoomToFitLargest();
+    });
+    card.append(group, show);
+    frag.append(card);
+    catalogCards.set(key, { details: group, items });
+
+    for (const size of items) {
+      const active = selection.has(size.id);
+      const row = el("div", "row" + (active ? " active" : ""));
+      colors(row, size.id);
+
+      const starred = favorites.has(size.id);
+      const star = btn(starred ? "★" : "☆", "icon-btn", "favorite", size.id);
+      star.setAttribute("aria-pressed", String(starred));
+      star.setAttribute("aria-label", (starred ? "取消收藏 " : "收藏 ") + displayName(size));
+
+      const main = el("div", "row-main");
+      const select = btn("", "row-btn", "toggle", size.id);
+      select.setAttribute("aria-pressed", String(active));
+      select.append(el("span", "dot"), el("strong", "", displayName(size)));
+      const meta = size.count ? `${size.w}×${size.h} · ${size.count}孔` : `${size.w}×${size.h}`;
+      select.append(el("span", "row-meta num", meta));
+      if (size.id === reference && active) select.append(el("span", "ref-badge", "参照"));
+      main.append(select);
+
+      if (size.presets && size.presets.length > 0) {
+        const editor = el("div", "size-editor");
+        const wInput = el("input", "dim-input");
+        wInput.type = "number"; wInput.min = 20; wInput.max = 210; wInput.value = size.w;
+        wInput.dataset.dim = "w"; wInput.dataset.id = size.id;
+        wInput.setAttribute("aria-label", size.label + " 宽度");
+
+        const hInput = el("input", "dim-input");
+        hInput.type = "number"; hInput.min = 20; hInput.max = 297; hInput.value = size.h;
+        hInput.dataset.dim = "h"; hInput.dataset.id = size.id;
+        hInput.setAttribute("aria-label", size.label + " 高度");
+
+        editor.append(wInput, el("span", "dim-sep", "×"), hInput);
+        for (const [pw, ph] of size.presets) {
+          const isCur = size.w === pw && size.h === ph;
+          const pBtn = el("button", "preset-chip" + (isCur ? " current" : ""), `${pw}×${ph}`);
+          pBtn.type = "button";
+          pBtn.title = size.variants?.[`${pw}x${ph}`] || size.label;
+          pBtn.dataset.action = "preset";
+          pBtn.dataset.id = size.id;
+          pBtn.dataset.w = pw;
+          pBtn.dataset.h = ph;
+          editor.append(pBtn);
+        }
+        main.append(editor);
+      }
+
+      row.append(star, main);
+      rows.append(row);
+    }
+  };
+
+  const rings = shown.filter(s => s.count);
+  if (rings.length) {
+    frag.append(el("div", "catalog-section", "活页内页"));
+    renderGroup("a5", "A5 六孔", "中距 70 mm", rings.filter(s => s.steps[2] === 70));
+    renderGroup("a6", "A6 奇葩", "中距 38 mm", rings.filter(s => s.steps[2] === 38));
+    renderGroup("personal", "Personal 系", "中距 50 / 51 mm", rings.filter(s => s.steps[2] === 51));
+    renderGroup("19", "A7 / M5 等", "等距 19 mm", rings.filter(s => s.steps.every(step => step === 19)));
+    renderGroup("28", "A9 三孔", "等距 28 mm", rings.filter(s => s.steps[0] === 28));
+    renderGroup("loose", "日式多孔", "等距 9.5 mm", rings.filter(s => s.steps[0] === 9.5));
+  }
+  if (shown.some(s => !s.count)) {
+    frag.append(el("div", "catalog-section", "定页与替芯"));
+    renderGroup("bound-a", "A 系列", "", shown.filter(s => s.id.startsWith("bound-a")));
+    renderGroup("bound-b", "B 系列", "", shown.filter(s => s.id.startsWith("bound-b")));
+    renderGroup("tn", "TN 旅行手帐", "", shown.filter(s => s.id.startsWith("tn-")));
+  }
+  if (!shown.length) frag.append(el("p", "empty", favoritesOnly && !favorites.size ? "还没有收藏。点击任一规格前的星标即可添加。" : "没有找到匹配的规格。"));
+  ui.rows.append(frag);
+  refreshCatalogFold();
+}
+
+// 智能防重叠标签（仅在预览界面点击选中时边框略微加粗）
+function placeSmartLabels(items, positions) {
+  labelBounds = { top: items.length ? Infinity : 0, left: 0, bottom: CANVAS_H };
+  const placed = [];
+  const nameFontSize = 3.6 * fontScale;
+  const dimFontSize = 3.0 * fontScale;
+  const closeFontSize = 4.2 * fontScale;
+  const labelH = Math.max(6.8, 5.2 * fontScale + 1.6);
+
+  const intersects = (a, b) => !(a.x + a.w < b.x - 1 || b.x + b.w < a.x - 1 || a.y + a.h < b.y - 0.8 || b.y + b.h < a.y - 0.8);
+
+  const ordered = [...items].sort((a, b) => (a.w * a.h) - (b.w * b.h));
+  for (const size of ordered) {
+    const isRef = size.id === reference;
+    const isActive = size.id === activeId;
+    const [stroke] = uniqueColors.get(size.id);
+    const dimText = `${size.w}×${size.h}`;
+    const label = displayName(size);
+    const nameW = label.length * nameFontSize * 0.85;
+    const dimW = dimText.length * dimFontSize * 0.62;
+    const closeW = closeFontSize * 1.1;
+    const lw = nameW + dimW + closeW + 4.5 * fontScale;
+    const pos = positions.get(size.id);
+    const leftX = pos.x;
+    const rightX = pos.x + size.w;
+    const topY = pos.y;
+
+    const candidates = [
+      { x: rightX - lw - 1.5, y: topY + 1.5 },
+      { x: leftX + (size.count ? 11 : 1.5), y: topY + 1.5 },
+      { x: rightX - lw - 1.5, y: topY - labelH - 1.5 },
+      { x: rightX + 2.5, y: topY + 1 },
+      { x: rightX - lw - 1.5, y: topY + labelH + 3 },
+      { x: leftX + (size.count ? 11 : 1.5), y: topY + labelH + 3 },
+      { x: rightX - lw - 1.5, y: topY + labelH * 2 + 4.5 }
+    ];
+
+    let chosen = null;
+    for (const c of candidates) {
+      const box = {
+        x: Math.max(0.5, Math.min(viewWidth - lw - 0.5, c.x)),
+        y: Math.max(1, Math.min(CANVAS_H - labelH - 1, c.y)),
+        w: lw, h: labelH
+      };
+      if (placed.every(p => !intersects(box, p))) { chosen = box; break; }
+    }
+    if (!chosen) {
+      let y = Math.max(2, topY + 1.5);
+      const x = Math.min(Math.max(0.5, viewWidth - lw - 0.5), Math.max(11, rightX - lw - 1.5));
+      for (let i = 0; i < 40; i++) {
+        const box = { x, y, w: lw, h: labelH };
+        if (placed.every(p => !intersects(box, p))) { chosen = box; break; }
+        y += labelH + 1.2;
+      }
+      if (!chosen) chosen = { x, y: Math.min(CANVAS_H - labelH - 1, Math.max(1, topY + 1.5)), w: lw, h: labelH };
+    }
+    placed.push(chosen);
+    labelBounds.top = Math.min(labelBounds.top, chosen.y);
+    labelBounds.bottom = Math.max(labelBounds.bottom, chosen.y + chosen.h, pos.y + size.h);
+
+    const g = svgEl("g", { class: "svg-label-group" });
+    g.dataset.labelId = size.id;
+
+    const boxOutside = chosen.y + chosen.h < topY - 0.5 || chosen.x > rightX + 1.5;
+    if (boxOutside) {
+      const tx = chosen.x > rightX ? chosen.x : chosen.x + chosen.w * 0.85;
+      const ty = chosen.y + chosen.h / 2;
+      g.append(svgEl("line", { x1: rightX, y1: topY, x2: tx, y2: ty, stroke, "stroke-width": 0.45, "stroke-dasharray": "1.2 1", opacity: 0.85 }));
+      g.append(svgEl("circle", { cx: rightX, cy: topY, r: 1, fill: stroke }));
+    }
+
+    g.append(svgEl("rect", {
+      class: "label-bg",
+      x: chosen.x, y: chosen.y, width: chosen.w, height: chosen.h, rx: 1.4,
+      fill: "transparent",
+      stroke,
+      "stroke-width": isActive ? 0.95 : (isRef ? 0.7 : 0.4)
+    }));
+
+    const textY = chosen.y + chosen.h / 2 + nameFontSize * 0.34;
+    const txt = svgEl("text", {
+      x: chosen.x + 2, y: textY,
+      "font-family": '"Segoe UI","Microsoft YaHei",sans-serif',
+      fill: stroke
+    });
+    const tName = svgEl("tspan", { "font-size": nameFontSize, "font-weight": 800 });
+    tName.textContent = label + " ";
+    const tDim = svgEl("tspan", { "font-size": dimFontSize, "font-family": "ui-monospace,Consolas,monospace", "font-weight": 500 });
+    tDim.textContent = dimText;
+    txt.append(tName, tDim);
+    g.append(txt);
+
+    const isLocked = locked.has(size.id);
+    if (!isLocked) {
+      const closeG = svgEl("g", { class: "svg-close" });
+      closeG.dataset.removeId = size.id;
+      const cx = chosen.x + chosen.w - closeW * 0.65;
+      const cy = chosen.y + chosen.h / 2;
+      closeG.append(svgEl("circle", { cx, cy, r: closeFontSize * 0.65, fill: "transparent" }));
+      const xTxt = svgEl("text", {
+        x: cx, y: cy + closeFontSize * 0.34, "text-anchor": "middle",
+        "font-size": closeFontSize, "font-weight": 700, fill: stroke
+      });
+      xTxt.textContent = "×";
+      closeG.append(xTxt);
+      g.append(closeG);
+    }
+
+    ui["svg-labels"].append(g);
+  }
+}
+
+function renderBoard(selected) {
+  ui["svg-layers"].replaceChildren();
+  ui["svg-guides"].replaceChildren();
+  ui["svg-holes"].replaceChildren();
+  ui["svg-labels"].replaceChildren();
+
+  const picked = previewPapers(selected);
+  const positions = getPaperPositions(picked);
+  const nextWidth = Math.max(CANVAS_W, ...picked.map(size => positions.get(size.id).x + size.w));
+  const widthChanged = nextWidth !== viewWidth;
+  viewWidth = nextWidth;
+  ui.svg.setAttribute("viewBox", `0 0 ${viewWidth} ${CANVAS_H}`);
+  ui.svg.setAttribute("aria-label", expanded ? "内页同尺度横向对照" : "内页同尺度叠图");
+  ui["paper-frame"].dataset.a4Mode = a4Mode;
+  ui["paper-frame"].dataset.a4Reference = String(reference === "bound-a4");
+  ui["paper-frame"].dataset.a4Active = String(activeId === "bound-a4");
+
+  const largestFirst = [...picked].sort((a, b) => b.w * b.h - a.w * a.h);
+
+  for (const size of largestFirst) {
+    if (size.id === "bound-a4") continue;
+    const [stroke, wash] = uniqueColors.get(size.id);
+    const isRef = size.id === reference;
+    const isActive = size.id === activeId;
+    const pos = positions.get(size.id);
+    ui["svg-layers"].append(svgEl("rect", {
+      x: pos.x, y: pos.y, width: size.w, height: size.h,
+      fill: wash,
+      stroke,
+      "stroke-width": isActive ? 1.55 : (isRef ? 1.0 : 0.68),
+      "stroke-dasharray": isRef ? "3.2 1.8" : "none"
+    }));
+  }
+
+  if (ui["show-holes"].checked) {
+    const tracks = new Map();
+    for (const size of largestFirst) {
+      if (!size.count) continue;
+      const [stroke] = uniqueColors.get(size.id);
+      const isActive = size.id === activeId;
+      const steps = stepsFor(size);
+      const span = holeSpan(size);
+      const pos = positions.get(size.id);
+      let fromTop = (size.h - span) / 2;
+      const hg = svgEl("g");
+      for (let i = 0; i < size.count; i++) {
+        const y = pos.y + fromTop;
+        const trackKey = Math.round(y * 1000);
+        const left = pos.x + 6.5;
+        const right = pos.x + size.w - 1.5;
+        const track = tracks.get(trackKey);
+        if (track) {
+          track.left = Math.min(track.left, left);
+          track.right = Math.max(track.right, right);
+        } else tracks.set(trackKey, { y, left, right });
+        hg.append(svgEl("circle", {
+          cx: left, cy: y, r: isActive ? 2.45 : 2.05,
+          fill: "#ffffff",
+          stroke,
+          "stroke-width": isActive ? 1.25 : 0.65
+        }));
+        if (i < steps.length) fromTop += steps[i];
+      }
+      ui["svg-holes"].append(hg);
+    }
+    const anchorY = alignMode === "hole" ? FIRST_HOLE_Y : alignMode === "last-hole" ? LAST_HOLE_Y : null;
+    for (const { y, left, right } of tracks.values()) {
+      const anchor = anchorY !== null && Math.abs(y - anchorY) < 0.001;
+      ui["svg-guides"].append(svgEl("line", {
+        x1: left, x2: right, y1: y, y2: y,
+        stroke: anchor ? "#6650ad" : "#656781",
+        "stroke-width": anchor ? 0.47 : 0.27,
+        "stroke-dasharray": anchor ? "2.8 1.9" : "1.5 1.8",
+        opacity: anchor ? 0.82 : 0.48
+      }));
+    }
+  }
+
+  placeSmartLabels(picked, positions);
+  for (const size of picked) {
+    const { y } = positions.get(size.id);
+    labelBounds.top = Math.min(labelBounds.top, y);
+    labelBounds.bottom = Math.max(labelBounds.bottom, y + size.h);
+  }
+  if (widthChanged) applyZoom();
+  else updateCanvasPadding();
+  const removableCount = selected.filter(id => !locked.has(id)).length;
+  ui.clear.disabled = removableCount === 0;
+  ui["keep-ref"].disabled = !reference || selected.filter(id => id !== reference && !locked.has(id)).length === 0;
+  ui.count.textContent = "· " + selected.length + " 项";
+  ui["align-top"].setAttribute("aria-pressed", String(alignMode === "top"));
+  ui["align-bottom"].setAttribute("aria-pressed", String(alignMode === "bottom"));
+  ui["align-hole"].setAttribute("aria-pressed", String(alignMode === "hole"));
+  ui["align-last-hole"].setAttribute("aria-pressed", String(alignMode === "last-hole"));
+  ui.expand.setAttribute("aria-pressed", String(expanded));
+  ui.expand.textContent = expanded ? "恢复叠图" : "横向展开";
+}
+
+function renderCards(selected) {
+  ui.cards.replaceChildren();
+  if (!selected.length) {
+    ui.cards.append(el("p", "empty", "从左侧选择内页开始对比。"));
+    return;
+  }
+  for (const id of selected) {
+    const size = formats.get(id);
+    const isRef = id === reference;
+    const isLocked = locked.has(id);
+    const card = el("div", "card" + (id === activeId ? " highlighted" : "") + (isLocked ? " locked" : ""));
+    colors(card, id);
+
+    const lockBtn = btn(isLocked ? "🔒" : "🔓", "lock-btn", "lock", id);
+    lockBtn.setAttribute("aria-pressed", String(isLocked));
+    lockBtn.title = isLocked ? "已锁定（删除/清空时不会移除，点击解锁）" : "点击锁定该图层";
+
+    const info = el("div", "card-info");
+    info.append(el("span", "card-name", displayName(size)));
+    const meta = size.count ? `${size.w}×${size.h} · ${size.count}孔` : `${size.w}×${size.h} · 定页`;
+    info.append(el("span", "card-meta num", meta));
+    if (size.note) info.append(el("span", "card-meta", size.note));
+    if (size.count) {
+      const steps = stepsFor(size);
+      const pitch = steps.every(step => step === steps[0]) ? `等距 ${steps[0]}` : steps.join(" / ");
+      info.append(el("span", "card-meta num", `孔距 ${pitch} mm`));
+    }
+    if (reference && !isRef) {
+      const base = formats.get(reference);
+      const signed = value => {
+        const rounded = Number(value.toFixed(2));
+        return rounded > 0 ? "+" + rounded : String(rounded);
+      };
+      info.append(el("span", "card-meta num", `宽 ${signed(size.w - base.w)} · 高 ${signed(size.h - base.h)} mm`));
+    }
+
+    const actions = el("div", "card-actions");
+    const refBtn = btn(isRef ? "参照中" : "设参照", "ref-btn", "reference", id);
+    refBtn.setAttribute("aria-pressed", String(isRef));
+    const close = btn("×", "icon-btn close", "remove", id);
+    close.setAttribute("aria-label", "删除 " + displayName(size));
+    close.disabled = isLocked;
+    if (isLocked) close.title = "已锁定，解锁后可删除";
+    actions.append(refBtn, close);
+
+    card.append(lockBtn, info, actions);
+    ui.cards.append(card);
+  }
+}
+
+function render() {
+  if (reference && !selection.has(reference)) reference = null;
+  if (activeId && !selection.has(activeId)) activeId = null;
+  const scroll = ui.rows.scrollTop;
+  const selected = [...selection];
+  renderCatalog();
+  renderBoard(selected);
+  renderCards(selected);
+  ui.rows.scrollTop = scroll;
+  syncRulers();
+}
+function change() {
+  const origin = fixedA4Width !== null ? ui.svg.getBoundingClientRect() : null;
+  persist();
+  render();
+  if (origin) {
+    const after = ui.svg.getBoundingClientRect();
+    ui.desk.scrollLeft += after.left - origin.left;
+    ui.desk.scrollTop += after.top - origin.top;
+    syncRulers();
+  }
+}
+
+function updateCatalogFilter() {
+  filteredCatalogGroups = null;
+  renderCatalog();
+}
+ui.search.addEventListener("input", updateCatalogFilter);
+ui.all.addEventListener("click", () => { favoritesOnly = false; updateCatalogFilter(); });
+ui.favorites.addEventListener("click", () => { favoritesOnly = true; updateCatalogFilter(); });
+ui["fold-all"].addEventListener("click", () => setCatalogFold("collapse"));
+ui["unfold-all"].addEventListener("click", () => setCatalogFold("expand"));
+ui["single-group"].addEventListener("click", () => setCatalogFold("single"));
+ui["a4-mode"].addEventListener("change", () => { a4Mode = ui["a4-mode"].value; change(); });
+ui["show-holes"].addEventListener("change", change);
+ui["include-bound"].addEventListener("change", change);
+
+ui["align-top"].addEventListener("click", () => { alignMode = "top"; change(); });
+ui["align-bottom"].addEventListener("click", () => { alignMode = "bottom"; change(); });
+ui["align-hole"].addEventListener("click", () => { alignMode = "hole"; change(); });
+ui["align-last-hole"].addEventListener("click", () => { alignMode = "last-hole"; change(); });
+ui.expand.addEventListener("click", () => {
+  expanded = !expanded;
+  ui.desk.scrollLeft = 0;
+  change();
+});
+
+ui["font-scale"].addEventListener("input", () => {
+  fontScale = Number(ui["font-scale"].value);
+  ui["font-val"].textContent = Math.round(fontScale * 100) + "%";
+  persist();
+  renderBoard([...selection]);
+  syncRulers();
+});
+
+ui["keep-ref"].addEventListener("click", () => {
+  if (!reference) return;
+  for (const id of [...selection]) {
+    if (id !== reference && !locked.has(id)) selection.delete(id);
+  }
+  change();
+});
+
+ui.clear.addEventListener("click", () => {
+  for (const id of [...selection]) {
+    if (!locked.has(id)) {
+      selection.delete(id);
+      if (reference === id) reference = null;
+      if (activeId === id) activeId = null;
+    }
+  }
+  change();
+});
+
+// 快速显示系列按钮：再次点击取消该系列（保留已锁定图层）
+document.querySelector(".quick-bar").addEventListener("click", event => {
+  const qBtn = event.target.closest("button[data-quick]");
+  if (!qBtn) return;
+  const key = qBtn.dataset.quick;
+  const groupDef = QUICK_GROUPS[key];
+  if (!groupDef) return;
+
+  const includeBound = ui["include-bound"].checked;
+  const targetIds = (includeBound ? [...groupDef.ring, ...groupDef.bound] : groupDef.ring)
+    .filter(id => !groupDef.pitch || stepsFor(formats.get(id)).join() === groupDef.pitch);
+  if (!targetIds.length) return;
+
+  const allAlreadySelected = targetIds.every(id => selection.has(id));
+  if (allAlreadySelected) {
+    for (const id of targetIds) {
+      if (!locked.has(id)) {
+        selection.delete(id);
+        if (reference === id) reference = null;
+        if (activeId === id) activeId = null;
+      }
+    }
+    change();
+    return;
+  }
+
+  for (const id of targetIds) selection.add(id);
+  if (key.startsWith("hole-")) {
+    if (alignMode !== "last-hole") alignMode = "hole";
+    ui["show-holes"].checked = true;
+  }
+  activeId = null;
+  change();
+  if (fixedA4Width === null) zoomToFitLargest();
+});
+
+// 只有在预览界面点击内页名称标签时，才会加粗对应边框和孔位
+ui["svg-labels"].addEventListener("click", event => {
+  const closeTarget = event.target.closest("[data-remove-id]");
+  if (closeTarget) {
+    const id = closeTarget.dataset.removeId;
+    if (locked.has(id)) return;
+    selection.delete(id);
+    if (reference === id) reference = null;
+    if (activeId === id) activeId = null;
+    change();
+    return;
+  }
+  const labelTarget = event.target.closest(".svg-label-group");
+  if (labelTarget) {
+    const id = labelTarget.dataset.labelId;
+    activeId = (activeId === id) ? null : id;
+    render();
+  }
+});
+
+document.querySelector("main").addEventListener("click", event => {
+  const control = event.target.closest("button[data-action]");
+  if (!control) return;
+  const { id, action } = control.dataset;
+  if (action === "toggle") {
+    if (selection.has(id)) {
+      if (locked.has(id)) return;
+      selection.delete(id);
+      if (reference === id) reference = null;
+      if (activeId === id) activeId = null;
+    } else {
+      selection.add(id);
+      // 新加入预览的不加粗
+    }
+  } else if (action === "favorite") {
+    if (favorites.has(id)) favorites.delete(id);
+    else favorites.add(id);
+  } else if (action === "lock") {
+    if (locked.has(id)) locked.delete(id);
+    else locked.add(id);
+  } else if (action === "remove") {
+    if (locked.has(id)) return;
+    selection.delete(id);
+    if (reference === id) reference = null;
+    if (activeId === id) activeId = null;
+  } else if (action === "reference") {
+    reference = (reference === id) ? null : id;
+    // 设为参照不自动触发预览选中加粗
+  } else if (action === "preset") {
+    const f = formats.get(id);
+    if (f) {
+      f.w = Number(control.dataset.w);
+      f.h = Number(control.dataset.h);
+      selection.add(id);
+      // 不自动加粗
+    }
+  }
+  change();
+});
+
+ui.rows.addEventListener("input", event => {
+  const input = event.target.closest(".dim-input");
+  if (!input) return;
+  const f = formats.get(input.dataset.id);
+  const val = Number(input.value);
+  const width = input.dataset.dim === "w" ? val : f?.w;
+  const height = input.dataset.dim === "h" ? val : f?.h;
+  if (f && validDimensions(f, width, height)) {
+    f[input.dataset.dim] = val;
+    selection.add(f.id);
+    persist();
+    renderBoard([...selection]);
+    renderCards([...selection]);
+  }
+});
+ui.rows.addEventListener("change", event => {
+  const input = event.target.closest(".dim-input");
+  if (!input) return;
+  const size = formats.get(input.dataset.id);
+  const row = input.closest(".row");
+  input.value = size[input.dataset.dim];
+  row.querySelector(".row-btn").setAttribute("aria-pressed", String(selection.has(size.id)));
+  row.querySelector(".row-btn strong").textContent = displayName(size);
+  row.classList.toggle("active", selection.has(size.id));
+  row.querySelector(".row-meta").textContent = size.count ? `${size.w}×${size.h} · ${size.count}孔` : `${size.w}×${size.h}`;
+  for (const preset of row.querySelectorAll(".preset-chip")) {
+    preset.classList.toggle("current", Number(preset.dataset.w) === size.w && Number(preset.dataset.h) === size.h);
+  }
+});
+
+fitPaperBase();
+render();
+</script>
+</body>
+</html>
